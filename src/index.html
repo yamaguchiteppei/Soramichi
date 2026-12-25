@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>そらみち | 管制官と飛ぶフライトシミュレータ</title>
+<meta name="description" content="実在の空港と実写の地形で、管制官と交信しながら離陸から着陸まで飛ぶブラウザ用フライトシミュレータ">
+<meta name="theme-color" content="#0c161d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c161d'/%3E%3Cpath d='M12 46 52 14 38 50 29 38z' fill='%23ffb43b'/%3E%3C/svg%3E">
+/*MANIFEST*/
+<style>/*CSS*/</style>
+</head>
+<body data-state="menu">
+<canvas id="gl" aria-label="フライトシミュレータの3D画面"></canvas>
+<div id="fatal" hidden><p>WebGL2を利用できませんでした。Chrome、Edge、Safari、Firefoxの最新版で、ハードウェアアクセラレーションを有効にして開いてください。</p></div>
+
+<main id="menu">
+  <header><h1>そらみち</h1><p>離陸から着陸まで、管制官と飛ぶ。</p></header>
+  <section class="plan" aria-label="飛行計画">
+    <div class="mapw"><canvas id="map" aria-hidden="true"></canvas><span id="maphint"></span></div>
+    <div class="route">
+      <label>出発<select id="from"></select><small id="n-from"></small></label>
+      <button id="swapfb" title="出発と到着を入れ替え" aria-label="出発と到着を入れ替え">⇄</button>
+      <label>到着<select id="to"></select><small id="n-to"></small></label>
+    </div>
+    <dl class="facts"><div><dt>距離</dt><dd id="dist"></dd></div><div><dt>所要</dt><dd id="eta"></dd></div><div><dt>巡航高度</dt><dd id="crz"></dd></div></dl>
+    <div class="row"><span class="lb">機体</span><div class="seg" data-seg="aircraft"><button data-v="jet">双発ジェット<small>KZ-180 はやかぜ</small></button><button data-v="prop">単発プロペラ<small>HB-4 ひばり</small></button></div></div>
+    <div class="row"><span class="lb">操縦</span><div class="seg" data-seg="pilot"><button data-v="self">自分で飛ぶ</button><button data-v="auto">副操縦士に任せて眺める</button></div></div>
+    <p id="pnote" class="note"></p>
+    <div class="row"><span class="lb">天気</span><div class="seg" data-seg="weather"><button data-v="clear">快晴</button><button data-v="fair">晴れ</button><button data-v="cloudy">曇り</button><button data-v="rain">雨</button></div></div>
+    <div class="row"><span class="lb">時刻</span><input id="hour" type="range" min="4.5" max="21" step="0.25" aria-label="時刻"><output id="hourv"></output></div>
+    <button id="start">飛行を始める</button>
+    <details><summary>詳細設定</summary>
+      <div class="row"><span class="lb">画質</span><div class="seg" data-seg="quality"><button data-v="low">軽量</button><button data-v="mid">標準</button><button data-v="high">高画質</button></div></div>
+      <div class="row"><span class="lb">風景</span><div class="seg" data-seg="scenery"><button data-v="gsi">実写（要通信）</button><button data-v="proc">架空の地形</button></div></div>
+      <div class="row"><span class="lb">音量</span><input id="vol" type="range" min="0" max="1" step="0.05" aria-label="音量"></div>
+      <label class="ck"><input type="checkbox" id="c-voice">交信を音声で読み上げる</label>
+      <label class="ck"><input type="checkbox" id="c-autoRadio">無線は副操縦士が応答する</label>
+      <label class="ck"><input type="checkbox" id="c-assist">操縦アシスト（姿勢保持・失速防止）</label>
+      <label class="ck"><input type="checkbox" id="c-events">復行指示などの予期せぬ出来事</label>
+    </details>
+    <details><summary>飛行記録</summary><ol id="logbook"></ol></details>
+    <p class="foot"><button id="helpm" class="lnk">操縦のしかた</button><span id="srcnote"></span></p>
+  </section>
+</main>
+
+<div id="load" role="status"><div><p id="ltxt"></p><div class="lb0"><i id="lbar"></i></div><p class="tip">復唱は「指示の数字」と「自分のコールサイン」を正確に。迷ったら Say again を選べます。</p></div></div>
+
+<div id="hud">
+  <section id="guide" aria-label="次にやること"><h2 id="gtitle"></h2><ul id="gsteps"></ul></section>
+  <nav id="top"><button id="b-view" title="視点切替 (C)">視点：<span id="vname">操縦席</span></button><button id="b-copi" title="副操縦士 (O)">副操縦士</button><button id="b-warp" title="時間を早める (J)">×1</button><button id="b-skip" title="進入手前へ (K)" hidden>進入へスキップ</button><button id="b-help" title="操作一覧 (H)">操作</button><button id="b-pause" title="一時停止 (P)">停止</button><button id="b-quit" title="メニューへ戻る">終了</button></nav>
+  <section id="radio" aria-label="無線">
+    <div class="com"><div class="act"><small id="fac"></small><b id="com"></b></div><button id="swap" title="周波数を切り替える (Enter)"><small id="swaplbl"></small><b id="sby"></b></button></div>
+    <div id="log" aria-live="polite"></div>
+    <p id="heard"></p>
+    <div id="opts"></div>
+    <div class="rbtm"><button id="ptt" title="押している間、声で応答 (Space)">マイクで応答</button><button id="reqb" title="管制官に要求 (V)">要求する</button></div>
+  </section>
+  <div id="warn" role="alert" hidden></div>
+  <div id="panels"><div id="pfdbox"></div><div id="ndbox"></div><div id="engbox"></div></div>
+  <div id="strip">
+    <dl><div><dt>速度 kt</dt><dd id="s-ias"></dd></div><div><dt>高度 ft</dt><dd id="s-alt"></dd></div><div><dt>方位</dt><dd id="s-hdg"></dd></div><div><dt>昇降 fpm</dt><dd id="s-vs"></dd></div><div><dt>推力</dt><dd id="s-thr"></dd></div><div><dt>フラップ</dt><dd id="s-flap"></dd></div><div><dt>脚</dt><dd id="s-gear"></dd></div></dl>
+    <div class="mcp"><button id="b-ap" title="オートパイロット (A)">AP</button><button id="b-at" title="オートスロットル (T)">A/T</button>
+      <span class="kn"><small>SPD</small><button data-adj="spd:-1" aria-label="速度を下げる">−</button><b id="v-spd"></b><button data-adj="spd:1" aria-label="速度を上げる">＋</button></span>
+      <span class="kn"><small>HDG</small><button data-adj="hdg:-1" aria-label="針路を左へ">−</button><b id="v-hdg"></b><button data-adj="hdg:1" aria-label="針路を右へ">＋</button></span>
+      <span class="kn"><small>ALT</small><button data-adj="alt:-1" aria-label="高度を下げる">−</button><b id="v-alt"></b><button data-adj="alt:1" aria-label="高度を上げる">＋</button></span>
+      <button id="b-app" title="ILS進入モード (L)">APP</button><button id="b-follow" title="管制指示をAPに自動設定">ATC追従</button></div>
+  </div>
+  <div id="touch"><div id="stick"><i id="knob"></i></div><div class="tb"><button id="t-gear">脚</button><button id="t-fd">フラップ＋</button><button id="t-fu">フラップ−</button><button id="t-spd">減速板</button><button id="t-brk">ブレーキ</button></div><input id="tthr" type="range" min="0" max="1" step="0.01" aria-label="推力"></div>
+  <div id="pausebox" hidden><p>一時停止中</p><button id="resume">再開する</button><button id="quit2" class="lnk">メニューへ戻る</button></div>
+</div>
+<p id="attr" hidden>地図データ：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院（地理院タイル）</a></p>
+
+<section id="help" hidden role="dialog" aria-label="操縦のしかた"><div>
+  <button id="helpx" aria-label="閉じる">閉じる</button><h2>操縦のしかた</h2>
+  <p>画面左上に「次にやること」が順番に出ます。それに沿えば離陸から着陸まで飛べます。離陸後に <kbd>A</kbd> でオートパイロットを入れると、管制官の指示どおりに機体が動きます。</p>
+  <div class="cols"><table><caption>操縦</caption><tr><td><kbd>↓</kbd><kbd>↑</kbd></td><td>機首を上げる・下げる</td></tr><tr><td><kbd>←</kbd><kbd>→</kbd></td><td>左右に傾ける</td></tr><tr><td><kbd>Q</kbd><kbd>E</kbd></td><td>ラダー・地上での向き</td></tr><tr><td><kbd>W</kbd><kbd>S</kbd></td><td>推力を増やす・減らす</td></tr><tr><td><kbd>F</kbd><kbd>R</kbd></td><td>フラップを下げる・上げる</td></tr><tr><td><kbd>G</kbd></td><td>脚の上げ下げ</td></tr><tr><td><kbd>X</kbd></td><td>スピードブレーキ・スポイラー</td></tr><tr><td><kbd>B</kbd></td><td>ブレーキ（押す間）</td></tr><tr><td><kbd>.</kbd></td><td>駐機ブレーキ</td></tr><tr><td><kbd>Z</kbd></td><td>逆噴射（着陸後、押す間）</td></tr><tr><td><kbd>M</kbd></td><td>マウス操縦の切替</td></tr></table>
+  <table><caption>無線・自動化</caption><tr><td><kbd>1</kbd>〜<kbd>4</kbd></td><td>応答を選ぶ</td></tr><tr><td><kbd>Space</kbd></td><td>声で応答（押す間、英語）</td></tr><tr><td><kbd>Enter</kbd></td><td>周波数を切り替える</td></tr><tr><td><kbd>V</kbd></td><td>管制官に要求する</td></tr><tr><td><kbd>A</kbd></td><td>オートパイロット</td></tr><tr><td><kbd>T</kbd></td><td>オートスロットル</td></tr><tr><td><kbd>L</kbd></td><td>ILS進入モード</td></tr><tr><td><kbd>O</kbd></td><td>副操縦士と交代</td></tr></table>
+  <table><caption>画面</caption><tr><td><kbd>C</kbd></td><td>視点を切り替える</td></tr><tr><td>ドラッグ</td><td>見回す（ダブルクリックで正面）</td></tr><tr><td><kbd>I</kbd></td><td>計器の表示</td></tr><tr><td><kbd>J</kbd></td><td>時間を2・4・8倍に</td></tr><tr><td><kbd>K</kbd></td><td>進入の手前まで進める</td></tr><tr><td><kbd>P</kbd></td><td>一時停止</td></tr><tr><td><kbd>H</kbd></td><td>この画面</td></tr></table></div>
+  <p class="note">ゲームパッドも使えます。娯楽用のシミュレータです。周波数や手順は簡略化しており、実際の航空機の運航には使えません。</p></div></section>
+
+<section id="result" hidden role="dialog" aria-label="飛行結果"><div><span id="rrank"></span><h2 id="rhead"></h2><p id="rsub"></p><table id="rrows"></table><div class="rb"><button id="again">もう一度飛ぶ</button><button id="tomenu" class="lnk">メニューへ戻る</button></div></div></section>
+<div id="toast" role="status"></div>
+<script>/*JS*/</script>
+</body>
+</html>

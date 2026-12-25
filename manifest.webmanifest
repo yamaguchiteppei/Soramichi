@@ -1,0 +1,18 @@
+{
+ "name": "そらみち",
+ "short_name": "そらみち",
+ "description": "管制官と飛ぶフライトシミュレータ",
+ "start_url": "./",
+ "display": "standalone",
+ "orientation": "any",
+ "background_color": "#0c161d",
+ "theme_color": "#0c161d",
+ "lang": "ja",
+ "icons": [
+  {
+   "src": "icon.svg",
+   "sizes": "any",
+   "type": "image/svg+xml"
+  }
+ ]
+}

@@ -1,0 +1,25 @@
+{
+  "name": "soramichi",
+  "version": "1.0.0",
+  "description": "管制官と飛ぶブラウザ用フライトシミュレータ",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "esbuild test/fly.mjs --bundle --platform=node --format=esm --outfile=.tmp/fly.mjs && node .tmp/fly.mjs all"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@fontsource/b612": "^6.0.0",
+    "@fontsource/b612-mono": "^6.0.0",
+    "@mapbox/vector-tile": "^3.0.0",
+    "earcut": "^3.3.0",
+    "esbuild": "^0.28.2",
+    "pbf": "^5.2.1",
+    "three": "^0.188.0",
+    "topojson-client": "^3.1.0",
+    "world-atlas": "^2.0.2"
+  },
+  "private": true,
+  "type": "module"
+}
