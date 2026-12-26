@@ -19,5 +19,5 @@ export class World {
     if (this._l++ % 30 === 0) for (const [id, r] of this.rws) { const d = Math.hypot(cam.position.x - r.start.x, cam.position.z - r.start.z); if (d < 42000 && !this.airports.has(id)) { const h = this.terrain.height(r.start.x, r.start.z); if (!h) continue; if (this.mode === 'gsi' && !r._ok) { r._ok = true; } const w = wx?.surface?.(r.ap) || { dir: r.hdg, kt: 8 }; const a = new Airport3D(r, this.sky, (x, z) => this.terrain.height(x, z)?.h ?? 0, w); a.pm.uniforms.uWet.value = this.wx.wet ? 1 : 0; this.airports.set(id, a); this.group.add(a.group); } }
     for (const a of this.airports.values()) a.update(cam, H, fov);
   }
-  dispose() { this.scene.remove(this.group); this.terrain.dispose(); this.objects.dispose(); this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
+  dispose() { this.scene.remove(this.group); this.terrain?.dispose(); this.objects?.dispose(); this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
 }

@@ -27,6 +27,7 @@ export class ATC {
   *sleep(s) { const e = this.t + s; while (this.t < e) yield; }
   *until(f) { while (!f()) yield; }
   *tx(who, msg, ja, o = {}) {
+    if (this.silent) return;
     while (this.talk) yield; const words = msg.s.split(/\s+/).length, talk = this.talk = { left: 1 + words * .36, who };
     const e = { who, name: o.name || (who === 'atc' ? this.fac.en : who === 'me' ? this.c.t : ''), freq: this.com, text: msg.t, ja, t: this.t, urgent: o.urgent };
     this.onLog?.(e); const done = this.onSpeak?.({ who, say: msg.s, urgent: o.urgent, key: o.key || (who === 'atc' ? this.fac.en : who) }, () => { if (this.talk === talk) talk.left = Math.min(talk.left, .25); });
@@ -35,6 +36,7 @@ export class ATC {
   }
   *atc(msg, ja, o) { if (msg) this.lastAtc = [msg, ja]; yield* this.tx('atc', msg, ja, o); }
   *ask(opts, o = {}) {
+    if (this.silent) return 0;
     while (this.options) yield; const list = opts.map((x, i) => ({ ...x, i }));
     if (o.shuffle) for (let i = list.length - 1; i > 0; i--) { const k = Math.floor(this.rand() * (i + 1)); [list[i], list[k]] = [list[k], list[i]]; }
     if (o.again) list.push({ msg: m`${this.c}, say again.`, ja: 'もう一度お願いします', i: -1 });
@@ -51,6 +53,7 @@ export class ATC {
   // 指示 → 復唱 → 正誤判定
   *instruct(...a) { this.busy = true; const r = yield* this._instruct(...a); this.busy = false; return r; }
   *_instruct(msg, ja, rb, wrongs = [], o = {}) {
+    if (this.silent) return true;
     yield* this.atc(msg, ja, o);
     for (; ;) {
       const r = yield* this.ask([{ msg: rb[0], ja: rb[1] }, ...wrongs.map(w => ({ msg: w[0], ja: w[1] }))], { shuffle: true, again: true, kind: 'readback', abort: o.abort });
@@ -60,6 +63,7 @@ export class ATC {
     }
   }
   *handoff(ap, k, o = {}) {
+    if (this.silent) { this.fac = this.F(ap, k); this.com = this.fac.f; return; }
     const n = this.F(ap, k), bad = freq(+(n.f + (this.rand() < .5 ? .1 : -.1) + .1 * Math.floor(this.rand() * 3)).toFixed(3));
     const f = freq(n.f); this.stby = null; if (bad.v === f.v) { bad.t = '121.35'; bad.s = 'one two one decimal three five'; }
     const pre = o.pre || '', preJ = o.preJ || '';
@@ -72,7 +76,10 @@ export class ATC {
   swap() { if (!this.stby) return false; const o = this.com; this.com = this.stby.f; this.fac = this.stby; this.stby = null; this.prevCom = o; this.idle = 0; this.onTune?.(this.com); return true; }
   // ---- 本編 ----
   *main() {
-    const { c, dep, dst, ac } = this, d = ac.d, A = dep.ap, B = dst.ap; yield* this.sleep(2.5);
+    const { c, dep, dst, ac } = this, d = ac.d, A = dep.ap, B = dst.ap;
+    if (this.course === 'landing') return yield* this.arrive(true);
+    if (this.silent || this.course === 'takeoff') return yield* this.quick();
+    yield* this.sleep(2.5);
     const L = letter(this.wx.info), init = altv(this.jet ? Math.max(4000, Math.ceil((A.elev + 3000) / 1000) * 1000) : Math.max(2000, Math.ceil((A.elev + 1500) / 1000) * 1000)), sq = num(this.sq), R = rwy(dep.id);
     this.init = init.v; this.stage = 'clearance';
     yield* this.ask([{ msg: m`${this.fac.en}, ${c}, request clearance to ${B.en}, information ${L}.`, ja: `${B.ja}空港への飛行承認をお願いします（ATIS情報 ${L.t} 受信済み）` }], { nag: false });
@@ -105,14 +112,35 @@ export class ATC {
     yield* this.until(() => !ac.onGround && d.ra > (this.jet ? 900 : 600)); this.airborneAt = this.t; this.stage = 'departure';
     yield* this.handoff(A, 'dep');
     yield* this.ask([{ msg: m`${this.fac.en}, ${c}, leaving ${altv(Math.max(Math.round(d.alt / 100) * 100, 100))} for ${init}.`, ja: `${Math.round(d.alt / 100) * 100}ft通過、${jAlt(init)}へ上昇中` }]); yield* this.sleep(.7);
-    this.route = this.buildRoute(); this.stage = 'enroute'; let first = `${this.fac.en}, radar contact.`, res;
+    yield* this.arrive();
+  }
+  // 滑走路上から始める短縮版 (管制なし・離陸練習)
+  *quick() {
+    const { c, dep, ac } = this, d = ac.d, A = dep.ap, R = rwy(dep.id), init = this.jet ? Math.max(4000, Math.ceil((A.elev + 3000) / 1000) * 1000) : Math.max(2000, Math.ceil((A.elev + 1500) / 1000) * 1000);
+    this.init = this.asg.alt = init; this.asg.hdg = dep.hdg + this.mv; this.asg.t = this.t; this.fac = this.F(A, 'twr'); this.com = this.fac.f; this.flags.taxiOk = this.flags.lineupOk = true; this.onAssign?.({ alt: init, hdg: this.asg.hdg });
+    if (!this.silent) {
+      this.stage = 'lineup'; yield* this.sleep(2); const w0 = this.wx.surface(A), w = wind(w0.dir, w0.kt), opp = rwy(dep.opp); yield* this.ask([{ msg: m`${this.fac.en}, ${c}, runway ${R}, ready for departure.`, ja: `滑走路${R.t}、離陸準備完了` }], { nag: false }); yield* this.sleep(.8);
+      yield* this.instruct(m`${c}, ${w}, runway ${R}, cleared for takeoff.`, `${windJ(w)}、滑走路${R.t}、離陸を許可します`, [m`Runway ${R}, cleared for takeoff, ${c}.`, `滑走路${R.t}、離陸します`], [[m`Runway ${R}, line up and wait, ${c}.`, `滑走路${R.t}に入って待機します`], [m`Runway ${opp}, cleared for takeoff, ${c}.`, `滑走路${opp.t}、離陸します`]], { abort: () => !ac.onGround });
+    }
+    this.flags.takeoffOk = true; this.stage = 'takeoff'; yield* this.until(() => !ac.onGround && d.ra > (this.jet ? 900 : 600)); this.airborneAt = this.t; this.stage = 'departure';
+    if (this.course === 'takeoff') { yield* this.until(() => d.ra > (this.jet ? 1500 : 1000)); return yield* this.end(); }
+    this.fac = this.F(A, 'dep'); this.com = this.fac.f; yield* this.arrive();
+  }
+  *end() { this.done = true; this.stage = 'done'; this.onFinish?.(); for (; ;) yield; }
+  // 誘導・進入・着陸 (direct: 最終進入コース上から開始)
+  *arrive(direct) {
+    const { c, dst, ac } = this, d = ac.d, B = dst.ap; let first = `${this.fac.en}, radar contact.`, res;
+    if (direct) { this.airborneAt = 0; this.fac = this.F(B, 'twr'); this.com = this.fac.f; this.flags.taxiOk = this.flags.lineupOk = this.flags.takeoffOk = true; this.arrival = this.apprOk = true; this.asg.alt = this.Aint; this.asg.hdg = dst.hdg + this.mv; }
+    else { this.route = this.buildRoute(); this.stage = 'enroute'; }
     for (let n = 0; n < 6; n++) {
-      res = yield* this.vectors(first); first = ''; if (res === 'landed') break;
-      res = yield* this.final(n); if (res === 'landed') break;
+      if (!direct || n) { res = yield* this.vectors(first); first = ''; if (res === 'landed') break; }
+      res = yield* this.final(n, direct && !n); if (res === 'landed') break;
       this.stage = 'goaround'; this.route = this.buildRoute(true);
     }
     // ---- 着陸後 ----
-    this.stage = 'rollout'; yield* this.until(() => d.gs < 45 && ac.onGround); const g = this.F(B, 'gnd');
+    this.stage = 'rollout'; this.flags.landed = true;
+    if (this.silent || this.course === 'landing') { yield* this.until(() => d.gs < 20 && ac.onGround); return yield* this.end(); }
+    yield* this.until(() => d.gs < 45 && ac.onGround); const g = this.F(B, 'gnd');
     if (this.fac.k !== 'twr') { this.fac = this.F(B, 'twr'); this.com = this.fac.f; }
     this.flags.landed = true; const dirn = this.dst.side > 0 ? 'right' : 'left', bn = dirn === 'right' ? 'left' : 'right';
     yield* this.instruct(m`${c}, turn ${dirn} next taxiway, contact Ground ${freq(g.f)}.`, `次の誘導路を${dirn === 'right' ? '右' : '左'}へ。グランド（${g.f}）に連絡してください`, [m`Turn ${dirn} next taxiway, ${freq(g.f)}, ${c}.`, `次を${dirn === 'right' ? '右' : '左'}、${g.f}`], [[m`Turn ${bn} next taxiway, ${freq(g.f)}, ${c}.`, `次を${bn === 'right' ? '右' : '左'}、${g.f}`]]);
@@ -121,7 +149,7 @@ export class ATC {
     yield* this.ask([{ msg: m`${this.fac.en}, ${c}, runway vacated, request taxi to spot.`, ja: '滑走路を離脱、スポットまでの走行許可をお願いします' }], { nag: false });
     yield* this.instruct(m`${c}, ${this.fac.en}, taxi to spot ${spot} via Alfa.`, `誘導路A経由で${spot.t}番スポットへ`, [m`Taxi to spot ${spot} via Alfa, ${c}.`, `A経由で${spot.t}番スポットへ`], [[m`Taxi to spot ${num(+spot.t + 2)} via Alfa, ${c}.`, `A経由で${+spot.t + 2}番スポットへ`]]);
     yield* this.atc(m`${c}, welcome to ${B.en}. Good day.`, `${B.ja}へようこそ。お疲れさまでした`);
-    this.done = true; this.stage = 'done'; this.onFinish?.(); for (; ;) yield;
+    yield* this.end();
   }
   lined() { const L = this.dep.local(this.ac.pos.x, this.ac.pos.z); return Math.abs(L.l) < 12 && Math.abs(wrap180(this.dep.hdg - this.ac.d.hdg)) < 12 && this.ac.d.gs < 4; }
   // 最終進入座標系(s=手前, l=右)で誘導経路を組み立てる
@@ -178,16 +206,16 @@ export class ATC {
   }
   *checkin(ga) { const a = this.ac.d.alt, A = altv(this.asg.alt), cur = altv(Math.max(100, Math.round(a / 100) * 100)), on = Math.abs(a - A.v) < 250; yield* this.ask([{ msg: ga ? m`${this.fac.en}, ${this.c}, going around, ${on ? '' : { t: `${cur.t} for`, s: `${cur.s} for` }} ${A}.` : on ? m`${this.fac.en}, ${this.c}, maintaining ${A}.` : m`${this.fac.en}, ${this.c}, leaving ${cur} for ${A}.`, ja: on ? `${jAlt(A)}を維持中` : `${Math.round(a / 100) * 100}ft通過、${jAlt(A)}へ` }], { abort: () => this.ac.landing }); yield* this.sleep(.6); }
   established() { const i = this.dst.ils(this.ac.pos.x, this.ac.pos.y, this.ac.pos.z); return Math.abs(i.loc) < 1.6 && Math.abs(wrap180(this.dst.hdg - this.ac.d.trk)) < 18 && i.s > 0; }
-  *final(attempt) {
+  *final(attempt, direct) {
     const { ac, dst, c } = this, d = ac.d, R = rwy(dst.id); let q = dst.local(ac.pos.x, ac.pos.z); this.stage = 'intercept'; this.arrival = true;
     const sg = Math.sign(q.l) || this.sg, ang = clamp(Math.ceil((Math.atan2(Math.abs(q.l), Math.max(q.s - this.Sint - 1500, 500)) * R2D + 4) / 10) * 10, 30, 60), H = hdg(dst.hdg + this.mv - sg * ang), A = altv(this.asg.alt), mi = Math.max(1, Math.round(q.s / NM)), tr = wrap180(H.v - this.mv - d.hdg), dirn = Math.abs(tr) < 8 ? 'fly' : tr > 0 ? 'turn right' : 'turn left', dj = dirn === 'fly' ? '針路' : tr > 0 ? '右旋回、針路' : '左旋回、針路';
     this.apprOk = true; this.asg.hdg = H.v; this.asg.t = this.t; if (this.jet) this.asg.spd = 180; const H2 = hdg(H.v + 180), sp = this.jet ? { t: ' Reduce speed 180.', s: ' Reduce speed one eight zero.' } : '';
-    const early = () => ac.landing || q.s < 1500; this.onAssign?.({ hdg: H.v, app: true, spd: this.jet ? 180 : undefined });
-    yield* this.instruct(m`${c}, ${num(mi)} miles from touchdown, ${dirn} heading ${H}, maintain ${A} until established on localizer, cleared ILS runway ${R} approach.${sp}`, `接地点まで${mi}マイル。${dj}${jHdg(H)}、ローカライザーに乗るまで${jAlt(A)}を維持。滑走路${R.t}へのILS進入を許可${this.jet ? '。180ノットに減速' : ''}`,
+    const early = () => ac.landing || q.s < 1500; if (direct) this.asg.hdg = dst.hdg + this.mv; else this.onAssign?.({ hdg: H.v, app: true, spd: this.jet ? 180 : undefined });
+    if (!direct) yield* this.instruct(m`${c}, ${num(mi)} miles from touchdown, ${dirn} heading ${H}, maintain ${A} until established on localizer, cleared ILS runway ${R} approach.${sp}`, `接地点まで${mi}マイル。${dj}${jHdg(H)}、ローカライザーに乗るまで${jAlt(A)}を維持。滑走路${R.t}へのILS進入を許可${this.jet ? '。180ノットに減速' : ''}`,
       [m`Heading ${H}, maintain ${A} until established, cleared ILS runway ${R} approach, ${c}.`, `針路${jHdg(H)}、会合まで${jAlt(A)}維持、ILS ${R.t}進入許可`],
       [[m`Heading ${H2}, maintain ${A} until established, cleared ILS runway ${R} approach, ${c}.`, `針路${jHdg(H2)}、${jAlt(A)}維持、ILS ${R.t}進入許可`], [m`Heading ${H}, descend at our discretion, cleared to land runway ${R}, ${c}.`, `針路${jHdg(H)}、任意に降下、${R.t}に着陸します`]], { abort: early });
     let warned = false;
-    while (!this.established()) {
+    while (!direct && !this.established()) {
       q = dst.local(ac.pos.x, ac.pos.z); if (ac.landing && ac.onGround) return 'landed';
       if (this.flags.ga) break;
       const through = q.l * sg < -900, late = q.s < 6000 || q.s > 60000 || Math.abs(q.l) > 14000;
@@ -199,7 +227,7 @@ export class ATC {
     if (!this.flags.ga) {
       yield* this.handoff(dst.ap, 'twr', { abort: () => ac.landing }); const mm = () => Math.max(1, Math.round(dst.local(ac.pos.x, ac.pos.z).s / NM));
       if (!ac.landing) yield* this.ask([{ msg: m`${this.fac.en}, ${c}, ILS runway ${R} approach, ${num(mm())} miles.`, ja: `滑走路${R.t}へILS進入中、残り${mm()}マイル` }], { abort: () => ac.landing });
-      const w = this.wx.surface(dst.ap), W = wind(w.dir, w.kt); const event = this.events && attempt === 0 && this.rand() < .18;
+      const w = this.wx.surface(dst.ap), W = wind(w.dir, w.kt); const event = this.events && !this.silent && attempt === 0 && this.rand() < .18;
       if (dst.local(ac.pos.x, ac.pos.z).s > 9000 && this.rand() < .7 && !ac.landing) {
         yield* this.instruct(m`${c}, ${this.fac.en}, continue approach, traffic on the runway, ${W}.`, `進入を継続。先行機が滑走路上にいます。${windJ(W)}`, [m`Continue approach, ${c}.`, '進入を継続します'], [[m`Cleared to land, ${c}.`, '着陸します']], { abort: () => ac.landing });
         yield* this.until(() => ac.landing || this.flags.ga || dst.local(ac.pos.x, ac.pos.z).s < 6800);
@@ -224,7 +252,7 @@ export class ATC {
   *monitor() {
     const { ac, dep, c } = this, d = ac.d; let inc = false, to = false, altBad = 0, hdgBad = 0, low = 0, land = false, lastA = 0;
     for (; ;) {
-      yield; if (this.talk) continue;
+      yield; if (this.talk || this.silent) continue;
       if (ac.onGround && !ac.landing) {
         const L = dep.local(ac.pos.x, ac.pos.z), on = Math.abs(L.l) < dep.width / 2 + 6 && L.along > -80;
         if (on && !this.flags.lineupOk && !inc) { inc = true; this.viol('inc', '許可なく滑走路に進入'); yield* this.tx('atc', m`${c}, hold position! You are not cleared to enter the runway.`, '停止してください！ 滑走路への進入は許可されていません', { urgent: true, name: this.F(dep.ap, 'twr').en }); }
@@ -254,7 +282,7 @@ export class ATC {
   *side() {
     const { c, ac } = this; let tr = false;
     for (; ;) {
-      yield; if (this.options || this.talk || this.stby) continue;
+      yield; if (this.options || this.talk || this.stby || this.silent) continue;
       if (this.flags.vectoring && !tr && this.airborneAt && this.t - this.airborneAt > 110 && this.idle > 7 && ac.d.ra > 2000) {
         tr = true; const T = this.onTraffic?.() || null; if (T) { const L = T.type || 'Boeing 737'; const dirs = ['northbound', 'eastbound', 'southbound', 'westbound'], dj = ['北', '東', '南', '西'], di = Math.round(T.hdg / 90) % 4; this.stats.ok += 0;
           yield* this.atc(m`${c}, traffic ${plain(T.clock)} o'clock, ${num(T.nm)} miles, ${dirs[di]}, ${L}, ${altv(T.alt)}.`, `他機情報：${T.clock}時方向、${T.nm}マイル、${dj[di]}行き、${T.alt.toLocaleString()}ft`);
@@ -276,7 +304,7 @@ export class ATC {
   *chatter() {
     let next = 25 + this.rand() * 25;
     for (; ;) {
-      yield; if (this.idle < next || this.options || this.talk || this.stby || this.stage === 'final' || this.quiet) continue; next = 22 + this.rand() * 45;
+      yield; if (this.silent || this.idle < next || this.options || this.talk || this.stby || this.stage === 'final' || this.quiet) continue; next = 22 + this.rand() * 45;
       const o = OTHERS[Math.floor(this.rand() * OTHERS.length)], k = this.fac.k, h = hdg(this.rand() * 360), a = altv((3 + Math.floor(this.rand() * 9)) * 1000), R = rwy((this.arrival ? this.dst : this.dep).id), s = num(2 + Math.floor(this.rand() * 30)); let A, B, ja, jb;
       if (k === 'gnd') { A = m`${o}, taxi to spot ${s} via Bravo.`; B = m`Spot ${s} via Bravo, ${o}.`; ja = `他機：B経由で${s.t}番スポットへ`; jb = '他機：復唱'; }
       else if (k === 'dlv') { A = m`${o}, readback is correct, monitor Ground.`; B = m`Monitor Ground, ${o}.`; ja = '他機：復唱は正確です'; jb = '他機：グランドをモニターします'; }

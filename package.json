@@ -1,10 +1,10 @@
 {
   "name": "soramichi",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "管制官と飛ぶブラウザ用フライトシミュレータ",
   "scripts": {
     "build": "node build.mjs",
-    "test": "esbuild test/fly.mjs --bundle --platform=node --format=esm --outfile=.tmp/fly.mjs && node .tmp/fly.mjs all"
+    "test": "esbuild test/fly.mjs --bundle --platform=node --format=esm --outfile=.tmp/fly.mjs && node .tmp/fly.mjs all && esbuild test/modes.mjs --bundle --platform=node --format=esm --outfile=.tmp/modes.mjs && node .tmp/modes.mjs"
   },
   "keywords": [],
   "author": "",

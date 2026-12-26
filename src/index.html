@@ -17,15 +17,18 @@
 <main id="menu">
   <header><h1>そらみち</h1><p>離陸から着陸まで、管制官と飛ぶ。</p></header>
   <section class="plan" aria-label="飛行計画">
+    <div class="row top"><span class="lb">内容</span><div class="seg" data-seg="course"><button data-v="full">離陸から着陸</button><button data-v="takeoff">離陸だけ</button><button data-v="landing">着陸だけ</button></div></div>
     <div class="mapw"><canvas id="map" aria-hidden="true"></canvas><span id="maphint"></span></div>
     <div class="route">
-      <label>出発<select id="from"></select><small id="n-from"></small></label>
+      <label class="f-from"><span>出発</span><select id="from"></select><small id="n-from"></small></label>
       <button id="swapfb" title="出発と到着を入れ替え" aria-label="出発と到着を入れ替え">⇄</button>
-      <label>到着<select id="to"></select><small id="n-to"></small></label>
+      <label class="f-to"><span>到着</span><select id="to"></select><small id="n-to"></small></label>
     </div>
-    <dl class="facts"><div><dt>距離</dt><dd id="dist"></dd></div><div><dt>所要</dt><dd id="eta"></dd></div><div><dt>巡航高度</dt><dd id="crz"></dd></div></dl>
+    <dl class="facts"><div class="f-dist"><dt>距離</dt><dd id="dist"></dd></div><div><dt>所要</dt><dd id="eta"></dd></div><div class="f-crz"><dt>巡航高度</dt><dd id="crz"></dd></div></dl>
     <div class="row"><span class="lb">機体</span><div class="seg" data-seg="aircraft"><button data-v="jet">双発ジェット<small>KZ-180 はやかぜ</small></button><button data-v="prop">単発プロペラ<small>HB-4 ひばり</small></button></div></div>
-    <div class="row"><span class="lb">操縦</span><div class="seg" data-seg="pilot"><button data-v="self">自分で飛ぶ</button><button data-v="auto">副操縦士に任せて眺める</button></div></div>
+    <div class="row f-gap"><span class="lb">開始</span><div class="seg" data-seg="gap"><button data-v="far">遠くから<small>脚とフラップも操作</small></button><button data-v="near">近くから<small>着陸の準備は完了</small></button></div></div>
+    <div class="row"><span class="lb">管制</span><div class="seg" data-seg="radio"><button data-v="on">交信あり</button><button data-v="off">交信なし</button></div></div>
+    <div class="row"><span class="lb">操縦</span><div class="seg" data-seg="pilot"><button data-v="self">自分で飛ぶ</button><button data-v="auto">副操縦士に任せる</button></div></div>
     <p id="pnote" class="note"></p>
     <div class="row"><span class="lb">天気</span><div class="seg" data-seg="weather"><button data-v="clear">快晴</button><button data-v="fair">晴れ</button><button data-v="cloudy">曇り</button><button data-v="rain">雨</button></div></div>
     <div class="row"><span class="lb">時刻</span><input id="hour" type="range" min="4.5" max="21" step="0.25" aria-label="時刻"><output id="hourv"></output></div>
@@ -66,7 +69,7 @@
       <span class="kn"><small>ALT</small><button data-adj="alt:-1" aria-label="高度を下げる">−</button><b id="v-alt"></b><button data-adj="alt:1" aria-label="高度を上げる">＋</button></span>
       <button id="b-app" title="ILS進入モード (L)">APP</button><button id="b-follow" title="管制指示をAPに自動設定">ATC追従</button></div>
   </div>
-  <div id="touch"><div id="stick"><i id="knob"></i></div><div class="tb"><button id="t-gear">脚</button><button id="t-fd">フラップ＋</button><button id="t-fu">フラップ−</button><button id="t-spd">減速板</button><button id="t-brk">ブレーキ</button></div><input id="tthr" type="range" min="0" max="1" step="0.01" aria-label="推力"></div>
+  <div id="touch"><div id="stick"><i id="knob"></i></div><div class="tb"><button id="t-gear">脚</button><button id="t-fd">フラップ＋</button><button id="t-fu">フラップ−</button><button id="t-spd">減速板</button><button id="t-brk">ブレーキ</button><button id="t-rev">逆噴射</button></div><input id="tthr" type="range" min="0" max="1" step="0.01" aria-label="推力"></div>
   <div id="pausebox" hidden><p>一時停止中</p><button id="resume">再開する</button><button id="quit2" class="lnk">メニューへ戻る</button></div>
 </div>
 <p id="attr" hidden>地図データ：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院（地理院タイル）</a></p>

@@ -43,9 +43,10 @@ void main(){
   }
   bind(e) { let z = Z, x = e.x, y = e.y, p; while (z > 10) { p = this.t.photos.get(`${z}/${x}/${y}`); if (p?.tex) break; p = null; z--; x >>= 1; y >>= 1; } if (!p) return; const s = Z - z, f = 1 / (1 << s); e.g.material.uniforms.uPhoto.value = p.tex; p.used = 1e9; e.g.material.uniforms.uPT.value.set(f, f, (e.x & (1 << s) - 1) * f, (e.y & (1 << s) - 1) * f); e.g.visible = true; if (z >= Z - 1) e.ph = p; }
   make(e, o) {
+    if (this.dead) return;
     const O = this.geo.tileOrigin(Z, e.x, e.y), s = this.geo.tileSize(Z), bs = new THREE.Sphere(new THREE.Vector3(s / 2, 200, s / 2), s * .9 + 300);
     if (o.b) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(o.b.p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(o.b.n, 3)); g.setAttribute('uv', new THREE.BufferAttribute(o.b.u, 2)); g.setAttribute('aw', new THREE.BufferAttribute(o.b.w, 4)); g.setIndex(new THREE.BufferAttribute(o.b.i, 1)); g.computeBoundingSphere(); const m = this.bm.clone(); m.uniforms = { ...this.sky.u, uPhoto: { value: this.t.blank }, uPT: { value: new THREE.Vector4(1, 1, 0, 0) } }; e.g = new THREE.Mesh(g, m); e.g.position.set(O.x, 0, O.z); e.g.visible = false; this.group.add(e.g); this.bind(e); }
     if (o.trees && o.trees.length) { const g = new THREE.InstancedBufferGeometry(); g.index = this.tg.index; g.attributes.position = this.tg.attributes.position; g.attributes.normal = this.tg.attributes.normal; const ib = new THREE.InstancedInterleavedBuffer(o.trees, 8); g.setAttribute('a1', new THREE.InterleavedBufferAttribute(ib, 4, 0)); g.setAttribute('a2', new THREE.InterleavedBufferAttribute(ib, 4, 4)); g.instanceCount = o.trees.length / 8; g.boundingSphere = bs; e.trees = new THREE.Mesh(g, this.tm); e.trees.position.set(O.x, 0, O.z); e.trees.visible = e.d < this.q.treeR; bs.center.y = o.trees[1]; this.group.add(e.trees); }
   }
-  dispose() { for (const e of this.map.values()) { e.g?.geometry.dispose(); e.g?.material.dispose(); e.trees?.geometry.dispose(); } }
+  dispose() { this.dead = true; for (const e of this.map.values()) { e.g?.geometry.dispose(); e.g?.material.dispose(); e.trees?.geometry.dispose(); } }
 }

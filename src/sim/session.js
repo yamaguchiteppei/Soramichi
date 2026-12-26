@@ -14,13 +14,22 @@ export class Session {
     const seed = o.seed ?? Math.floor(Math.random() * 1e9); this.rand = rng(seed); this.spec = SPECS[o.aircraft]; this.ac = new Aircraft(this.spec); this.ap = new Autopilot(this.ac, this.mv); this.ap.ils = this.dst;
     this.wx = new Weather(o.weather, this.dep, this.dst, seed); this.ground = o.ground || ((x, z) => ({ h: 0, water: false }));
     this.env = { wind: (p, v) => this.wx.wind(p, v), ground: this.ground, wet: !!this.wx.wet }; this.copilot = new Copilot(this.ac, this.ap); this.time = 0; this.acc = 0; this.follow = true;
+    this.course = o.course || 'full'; this.silent = !!o.silent; this.roll = { maxL: 0, vlof: 0, pitch: 0, bank: 0 };
     this.cs = CALLSIGN[o.aircraft]; this.traffic = null; this.max = { alt: 0, bank: 0, g: 1 };
     this.placeStart();
-    this.atc = new ATC({ ac: this.ac, ap: this.ap, dep: this.dep, dst: this.dst, wx: this.wx, mv: this.mv, callsign: this.cs, cruise: cruiseAlt(this.km, this.spec.heavy), mva: o.mva || (() => 0), sideOf: o.sideOf, rand: this.rand, events: o.events, onAssign: a => this.assign(a), onTraffic: () => this.spawnTraffic() });
-    this.atc.auto = !!o.autoRadio; this.ap.alt = 4000; this.ap.hdg = this.dep.hdg + this.mv; this.ap.spd = this.spec.v2 + 12;
+    this.atc = new ATC({ silent: this.silent, course: this.course, ac: this.ac, ap: this.ap, dep: this.dep, dst: this.dst, wx: this.wx, mv: this.mv, callsign: this.cs, cruise: cruiseAlt(this.km, this.spec.heavy), mva: o.mva || (() => 0), sideOf: o.sideOf, rand: this.rand, events: o.events, onAssign: a => this.assign(a), onTraffic: () => this.spawnTraffic() });
+    this.atc.auto = !!o.autoRadio; this.ap.alt = 4000; this.ap.hdg = this.dep.hdg + this.mv; this.ap.spd = this.spec.v2 + 12; if (this.course === 'landing') this.placeApproach();
   }
   placeStart() {
+    if (this.course === 'landing') return this.placeApproach();
+    if (this.silent || this.course === 'takeoff') { const rw = this.dep, p = rw.at(45), g = this.ground(p.x, p.z).h; this.ac.place(p.x, g - this.spec.gear[1][1] - this.spec.comp * .6, p.z, rw.hdg); this.ac.park = true; this.ac.flapIdx = this.ac.flap = this.spec.toFlap; return; }
     const rw = this.dep, h = this.spec.heavy, p = rw.at(25, rw.side * (h ? 128 : 95)), g = this.ground(p.x, p.z).h; this.ac.place(p.x, g - this.spec.gear[1][1] - this.spec.comp * .6, p.z, rw.hdg - rw.side * 90); this.ac.park = true;
+  }
+  placeApproach() { // 最終進入コース上(3度パス)に配置
+    const rw = this.dst, a = this.ac, s = this.spec, J = s.heavy, near = this.o.gap === 'near', S = J ? (near ? 4500 : 11000) : (near ? 2600 : 6500), p = rw.at(rw.disp - S), v = J ? (near ? s.vApp + 4 : 165) : near ? s.vApp + 4 : 76, ap = this.ap;
+    a.gearDown = near || !s.gearRetract; a.gear = a.gearDown ? 1 : 0; a.flapIdx = a.flap = near ? s.ldFlap : J ? 3 : 1; a.armed = near && !!s.CDspoil; a.park = false; a.throttle = J ? .3 : .45; a.n1 = [.36, .36]; a.airTime = 60; a.onGround = false; a.landing = null; a.cmd = null; a.om.set(0, 0, 0);
+    const put = () => { a.place(p.x, rw.thr.y + (S + 300) * Math.tan(Math.PI / 60) - s.gear[1][1], p.z, rw.hdg, v * KT, J ? 1.5 : -1); a.vel.y = -v * KT * Math.tan(Math.PI / 60); a.vel.add(this.wx.wind(a.pos, new Vector3())); }; put(); a.step(1 / 120, this.env); put();
+    ap.on = false; ap.engage(true); ap.setAT(true); ap.thrI = a.throttle; ap._ga = -3; ap._al = undefined; ap._i = 0; ap.lat = 'LOC'; ap.vert = 'GS'; ap.arm = true; ap.hdg = rw.hdg + this.mv; ap.alt = this.atc ? this.atc.Aint : 3000; ap.spd = v;
   }
   assign(a) { // ATC指示をオートパイロットに反映
     const ap = this.ap; this.last = { ...a }; if (!this.follow && !this.copilot.on) return;
@@ -33,12 +42,13 @@ export class Session {
   }
   copilotCtx() { const a = this.atc; return { takeoffOk: a.flags.takeoffOk && !(a.options && a.stage === 'lineup'), lineupOk: a.flags.lineupOk, lineAlong: 25, dep: this.dep, dst: this.dst, approach: a.apprOk && !a.flags.ga, arrival: a.arrival, speed: a.asg.spd || (a.arrival ? this.spec.vDown : 0) }; }
   step(dt) {
-    this.acc += dt; const h = 1 / 120; let n = 0;
-    while (this.acc >= h && n++ < 60) {
+    this.acc = Math.min(this.acc + dt, .85); const h = 1 / 120; let n = 0;
+    while (this.acc >= h && n++ < 110) {
       this.acc -= h; this.wx.t += h; this.copilot.update(h, this.copilotCtx()); this.ap.update(h); this.ac.step(h, this.env); this.time += h;
-      if (n % 2) this.atc.update(h * 2); if (this.traffic) { this.traffic.pos.addScaledVector(this.traffic.vel, h); this.traffic.t += h; if (this.traffic.t > 300) this.traffic = null; }
+      if (this._tk = !this._tk) this.atc.update(h * 2); if (this.traffic) { this.traffic.pos.addScaledVector(this.traffic.vel, h); this.traffic.t += h; if (this.traffic.t > 300) this.traffic = null; }
     }
-    const d = this.ac.d; if (!this.ac.onGround) { this.max.alt = Math.max(this.max.alt, d.alt); this.max.bank = Math.max(this.max.bank, Math.abs(d.roll)); this.max.g = Math.max(this.max.g, d.g); }
+    const d = this.ac.d, R = this.roll; if (!this.ac.landing && this.atc.stage !== 'done' && this.course !== 'landing') { if (this.ac.onGround && d.gs > 25) R.maxL = Math.max(R.maxL, Math.abs(this.dep.local(this.ac.pos.x, this.ac.pos.z).l)); if (!this.ac.onGround) { if (!R.vlof) R.vlof = d.ias; if (d.ra < 1500) { R.pitch = Math.max(R.pitch, d.pitch); R.bank = Math.max(R.bank, Math.abs(d.roll)); } } }
+    if (!this.ac.onGround) { this.max.alt = Math.max(this.max.alt, d.alt); this.max.bank = Math.max(this.max.bank, Math.abs(d.roll)); this.max.g = Math.max(this.max.g, d.g); }
   }
   canSkip() { const a = this.atc; return a.flags.vectoring && !a.busy && !a.options && !a.stby && a.fac.k !== 'twr' && a.wp < a.route.length - 1 + (a.distToGo() > 45000 ? 1 : 0) && a.distToGo() > 32000; }
   skip() { // 最終進入の手前へ移動
