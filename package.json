@@ -1,6 +1,6 @@
 {
   "name": "soramichi",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "管制官と飛ぶブラウザ用フライトシミュレータ",
   "scripts": {
     "build": "node build.mjs",
